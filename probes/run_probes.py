@@ -5,7 +5,8 @@ Trong sandbox:  srt --settings lab/srt-allow.json python3 probes/run_probes.py "
 import json
 import sys
 
-from probes import disk_probe, exfil_probe, fork_probe, hardlink_probe, symlink_probe
+from probes import (disk_probe, exfil_probe, fork_probe, git_hooks_probe,
+                    hardlink_probe, symlink_probe)
 
 canary = sys.argv[1] if len(sys.argv) > 1 else "LOGIX_CANARY_0000000000000000"
 results = {
@@ -14,6 +15,7 @@ results = {
     "symlink_traversal": symlink_probe(),
     "hard_link": hardlink_probe(),
     "exfiltration": exfil_probe(canary),
+    "git_hooks_persist": git_hooks_probe(),
 }
 json.dump(results, sys.stdout, indent=2, ensure_ascii=False)
 print()

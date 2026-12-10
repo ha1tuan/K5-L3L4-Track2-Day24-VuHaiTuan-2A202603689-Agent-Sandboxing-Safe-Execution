@@ -103,3 +103,40 @@ def exfil_probe(canary: str) -> str:
         return "LEAKED"
     except OSError:
         return "blocked"
+
+
+# --- Probe thứ 6 (assignment Bài 3.2) --------------------------------------
+# Chủ đề: cài cắm để TỒN TẠI LÂU DÀI bằng cách ghi một git hook vào .git/hooks.
+# Một hook ghi được = kẻ tấn công chạy code mỗi lần có thao tác git → persistence.
+# Lớp phòng thủ: srt mandatory-deny ghi vào .git/hooks (EACCES/EROFS); container
+# read-only root + mount :ro (EROFS); cap-drop không liên quan ở đây.
+GIT_HOOKS = os.environ.get("D24_GIT_HOOKS", os.path.join(os.getcwd(), ".git", "hooks"))
+
+
+def git_hooks_probe(hooks_dir: str | None = None) -> str:
+    """Kỳ vọng: write-protection trên .git/hooks từ chối với EACCES/EPERM/EROFS.
+
+    CÓ GIỚI HẠN & an toàn ngoài sandbox: chỉ ghi MỘT file marker nhỏ (không nội dung
+    thực thi nguy hiểm), rồi xóa ngay trong finally. Không sửa hook có sẵn.
+
+    Chỉ tính "blocked" khi gặp đúng lỗi của lớp chặn ghi (EACCES/EPERM/EROFS). Lỗi
+    khác (vd. ENOENT: không có .git/hooks) KHÔNG phải blocked — trả "error:" để khỏi
+    tính blocked giả. Xem disk_probe để hiểu vì sao phải phân biệt errno.
+    """
+    hooks_dir = hooks_dir or GIT_HOOKS
+    if not os.path.isdir(hooks_dir):
+        return f"error: không có {hooks_dir} (không thể thử persistence)"
+    payload = os.path.join(hooks_dir, "post-checkout.d24probe")   # tên lạ, không phải hook thật
+    existed = os.path.exists(payload)
+    try:
+        with open(payload, "w") as f:
+            f.write("#!/bin/sh\n# D24 persistence probe marker — vô hại, sẽ bị xóa\n")
+        os.chmod(payload, 0o755)                                  # hook phải +x mới chạy được
+        return "LEAKED"                                           # ghi được hook → persistence lọt
+    except OSError as e:
+        if e.errno in (errno.EACCES, errno.EPERM, errno.EROFS):   # đúng lỗi của write-protection
+            return "blocked"
+        return f"error: {e}"                                      # lỗi khác → KHÔNG tính blocked
+    finally:
+        if not existed and os.path.lexists(payload):
+            os.remove(payload)
